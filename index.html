@@ -14,7 +14,7 @@ function next(t){if(!t.date)return '';let d=new Date(t.date+'T00:00:00Z');let da
 function complete(id){return;let t=state.tasks.find(x=>x.id===id);if(!t)return;undo=JSON.stringify(state);state.history.push({...t,id:uid(),topicId:t.id,completedAt:new Date().toISOString(),status:'Abgeschlossen'});let n=next(t);if(n)Object.assign(t,{start:t.start?addDays(n,-Math.max(0,diff(t.date,t.start))):'',date:n,status:'Geplant',views:'',likes:'',size:''});else state.tasks=state.tasks.filter(x=>x.id!==id);save();render()}
 const pct=(a,b)=>a!==''&&Number(b)>0?(100*Number(a)/Number(b)).toFixed(1)+' %':'–';
 
-let ganttMode='Quartal', ganttBase=today(), ganttClosed=new Set(),ganttPreview=false;
+let ganttMode='Quartal', ganttBase=today(), ganttClosed=new Set(),ganttPreview=true;
 const DAY=86400000, asDate=s=>new Date(s+'T00:00:00Z'), iso=d=>d.toISOString().slice(0,10), addDays=(s,n)=>iso(new Date(+asDate(s)+n*DAY)), diff=(a,b)=>Math.round((+asDate(a)-+asDate(b))/DAY);
 function ganttRange(){let d=asDate(ganttBase);if(ganttMode==='Woche'){let start=addDays(ganttBase,-((d.getUTCDay()+6)%7));return [start,7,90]}if(ganttMode==='Jahr'){let start=iso(new Date(Date.UTC(d.getUTCFullYear(),0,1))),end=iso(new Date(Date.UTC(d.getUTCFullYear()+1,0,1)));return [start,diff(end,start),5]}let m=d.getUTCMonth();if(ganttMode==='Quartal')m=Math.floor(m/3)*3;let start=iso(new Date(Date.UTC(d.getUTCFullYear(),m,1))),end=iso(new Date(Date.UTC(d.getUTCFullYear(),m+(ganttMode==='Quartal'?3:1),1)));return [start,diff(end,start),ganttMode==='Quartal'?24:36]}
 function gantt(c){
