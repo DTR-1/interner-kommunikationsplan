@@ -209,20 +209,21 @@ function mountNotifications(account,call){
  const wrap=document.createElement('div');wrap.style.position='relative';wrap.append(bell,panel);account.append(wrap);
  const el=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
  const btn=(txt,fn)=>{const n=el('button',txt);n.type='button';n.onclick=fn;return n;};
- let busy=false;
- async function load(draw=false){if(busy)return;busy=true;try{
+ let busy=false, pending=false;
+ async function load(draw=false){if(busy){pending=pending||draw;return;}busy=true;try{
  const r=await call('notifications.read',{});const d=r.data;bell.textContent='🔔'+(d.unread?' '+d.unread:'');
- if(!draw)return;panel.replaceChildren(el('h3','Benachrichtigungen'));
+ bell.setAttribute('aria-label',d.unread+' ungelesene Benachrichtigungen');if(!draw)return;panel.replaceChildren(el('h3','Benachrichtigungen'));
  const status=el('p','');panel.append(btn('Alle als gelesen markieren',()=>act('notifications.markAllRead',{})),status);
  async function act(action,payload){if(busy)return;busy=true;try{await call(action,payload);}catch(e){status.textContent='Speichern fehlgeschlagen.';return;}finally{busy=false;}await load(true);}
  if(!d.items.length)panel.append(el('p','Keine Benachrichtigungen.'));
- for(const n of d.items){const item=el('div','');item.style.cssText='padding:10px 0;border-bottom:1px solid #e6e8eb';const title=el('strong',(n.read?'':'● ')+n.title);item.append(title,el('p',({threeDays:'In 3 Tagen fällig',oneDay:'Morgen fällig',today:'Heute fällig',overdue:'Überfällig'}[n.stage]||n.stage||'Erinnerung')+' · '+(n.due||'')));
+ for(const n of d.items){const item=el('div','');item.style.cssText='padding:10px 0;border-bottom:1px solid #e6e8eb';const title=el('strong',(n.read?'':'● ')+n.title);item.append(title,el('p',({threeDays:'In 3 Tagen fällig',oneDay:'Morgen fällig',today:'Heute fällig',overdue:'Überfällig',taskAssigned:'Dir wurde eine Aufgabe zugewiesen',subtaskAssigned:'Dir wurde eine Unteraufgabe zugewiesen',commentAdded:'Neuer Kommentar zu deiner Aufgabe'}[n.stage]||n.stage||'Erinnerung')+' · '+(n.due||'')));
  const target=n.kind==='demand'?state.demand.find(t=>String(t.topicId)===String(n.topicId)):state.tasks.concat(state.history).find(t=>String(t.id)===String(n.targetId));
  if(target)item.append(btn('Öffnen',async()=>{if(!n.read)await act('notifications.markRead',{id:n.id});panel.hidden=true;if(n.kind==='demand')openDemand(target);else open(target);}));
  if(!n.read)item.append(btn('Als gelesen markieren',()=>act('notifications.markRead',{id:n.id})));panel.append(item);}
- }catch(e){if(draw)panel.replaceChildren(el('p','Benachrichtigungen konnten nicht geladen werden.'),btn('Erneut versuchen',()=>load(true)));}finally{busy=false;}}
+ }catch(e){if(draw)panel.replaceChildren(el('p','Benachrichtigungen konnten nicht geladen werden.'),btn('Erneut versuchen',()=>load(true)));}finally{busy=false;if(pending){pending=false;if(!panel.hidden)load(true);}}}
  bell.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden){panel.replaceChildren(el('p','Wird geladen …'));load(true);}};
  document.addEventListener('click',e=>{if(!wrap.contains(e.target))panel.hidden=true;});
+ const timer=setInterval(()=>{if(!wrap.isConnected){clearInterval(timer);return;}if(!document.hidden)load(!panel.hidden);},120000);
  load();
 }
 
