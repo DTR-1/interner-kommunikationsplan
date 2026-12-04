@@ -213,9 +213,7 @@ function mountNotifications(account,call){
  async function load(draw=false){if(busy)return;busy=true;try{
  const r=await call('notifications.read',{});const d=r.data;bell.textContent='🔔'+(d.unread?' '+d.unread:'');
  if(!draw)return;panel.replaceChildren(el('h3','Benachrichtigungen'));
- const status=el('p','');const pref=d.preferences;
- const checks={};for(const [key,label] of [['email','E-Mail-Erinnerungen'],['inApp','Benachrichtigungen im Plan']]){const l=el('label','');l.style.cssText='display:flex;align-items:center;gap:8px;margin:8px 0';const c=document.createElement('input');c.type='checkbox';c.checked=pref[key]===true;checks[key]=c;l.append(c,document.createTextNode(label));panel.append(l);}
- const save=btn('Einstellungen speichern',()=>act('notifications.preferences.save',{email:checks.email.checked,inApp:checks.inApp.checked}));panel.append(save,el('hr',''),btn('Alle als gelesen markieren',()=>act('notifications.markAllRead',{})),status);
+ const status=el('p','');panel.append(btn('Alle als gelesen markieren',()=>act('notifications.markAllRead',{})),status);
  async function act(action,payload){if(busy)return;busy=true;try{await call(action,payload);}catch(e){status.textContent='Speichern fehlgeschlagen.';return;}finally{busy=false;}await load(true);}
  if(!d.items.length)panel.append(el('p','Keine Benachrichtigungen.'));
  for(const n of d.items){const item=el('div','');item.style.cssText='padding:10px 0;border-bottom:1px solid #e6e8eb';const title=el('strong',(n.read?'':'● ')+n.title);item.append(title,el('p',({threeDays:'In 3 Tagen fällig',oneDay:'Morgen fällig',today:'Heute fällig',overdue:'Überfällig'}[n.stage]||n.stage||'Erinnerung')+' · '+(n.due||'')));
