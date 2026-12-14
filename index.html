@@ -316,22 +316,48 @@ function mountNotifications(account,call){
  const wrap=document.createElement('div');wrap.style.position='relative';wrap.append(bell,panel);account.append(wrap);
  const el=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
  const btn=(txt,fn)=>{const n=el('button',txt);n.type='button';n.onclick=fn;return n;};
- let busy=false, pending=false;
- async function load(draw=false){if(busy){pending=pending||draw;return;}busy=true;try{
- const r=await call('notifications.read',{});const d=r.data;const count=Math.max(0,Number(d.unread)||0);unreadBadge.textContent=count>99?'99+':String(count);unreadBadge.hidden=count===0;
- bell.setAttribute('aria-label',d.unread+' ungelesene Benachrichtigungen');if(!draw)return;panel.replaceChildren(el('h3','Benachrichtigungen'));
- const status=el('p','');panel.append(btn('Alle als gelesen markieren',()=>act('notifications.markAllRead',{})),status);
- async function act(action,payload){if(busy)return;busy=true;try{await call(action,payload);}catch(e){status.textContent='Speichern fehlgeschlagen.';return;}finally{busy=false;}await load(true);}
+ let cached=null, fetchedAt=0, reading=null, writing=false, error='', revision=0;
+ function draw(){
+ if(!wrap.isConnected)return;
+ if(cached){const count=Math.max(0,Number(cached.unread)||0);unreadBadge.textContent=count>99?'99+':String(count);unreadBadge.hidden=count===0;bell.setAttribute('aria-label',count+' ungelesene Benachrichtigungen');}
+ if(panel.hidden)return;
+ panel.replaceChildren(el('h3','Benachrichtigungen'));
+ if(error)panel.append(el('p',error),btn('Erneut versuchen',()=>load(true)));
+ if(!cached){if(!error)panel.append(el('p','Wird geladen …'));return;}
+ const d=cached;
+ const all=btn('Alle als gelesen markieren',()=>act('notifications.markAllRead',{}));all.disabled=writing||!d.unread;panel.append(all);
  if(!d.items.length)panel.append(el('p','Keine Benachrichtigungen.'));
  for(const n of d.items){const item=el('div','');item.style.cssText='padding:10px 8px;border-bottom:1px solid #e6e8eb;'+(n.read?'':'background:#edf4ff;border-left:3px solid #164194;');const title=el('strong',(n.read?'':'● ')+n.title);item.append(title,el('p',({'3':'In 3 Tagen fällig','1':'Morgen fällig','0':'Heute fällig',threeDays:'In 3 Tagen fällig',oneDay:'Morgen fällig',today:'Heute fällig',overdue:'Überfällig',taskAssigned:'Dir wurde eine Aufgabe zugewiesen',subtaskAssigned:'Dir wurde eine Unteraufgabe zugewiesen',commentAdded:'Neuer Kommentar zu deiner Aufgabe'}[n.stage]||n.stage||'Erinnerung')+' · '+(n.due||'')));
  const target=n.kind==='demand'?state.demand.find(t=>String(t.topicId)===String(n.topicId)):state.tasks.concat(state.history).find(t=>String(t.id)===String(n.targetId));
- if(target)item.append(btn('Öffnen',async()=>{if(!n.read)await act('notifications.markRead',{id:n.id});panel.hidden=true;if(n.kind==='demand')openDemand(target);else open(target);}));
+ if(target)item.append(btn('Öffnen',async()=>{if(!n.read)void act('notifications.markRead',{id:n.id});panel.hidden=true;if(n.kind==='demand')openDemand(target);else open(target);}));
  if(!n.read)item.append(btn('Als gelesen markieren',()=>act('notifications.markRead',{id:n.id})));panel.append(item);}
- }catch(e){if(draw)panel.replaceChildren(el('p','Benachrichtigungen konnten nicht geladen werden.'),btn('Erneut versuchen',()=>load(true)));}finally{busy=false;if(pending){pending=false;if(!panel.hidden)load(true);}}}
- bell.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden){panel.replaceChildren(el('p','Wird geladen …'));load(true);}};
- document.addEventListener('click',e=>{if(!wrap.contains(e.target))panel.hidden=true;});
- const timer=setInterval(()=>{if(!wrap.isConnected){clearInterval(timer);return;}if(!document.hidden)load(!panel.hidden);},120000);
- load();
+ if(writing)for(const button of panel.querySelectorAll('button'))if(button.textContent==='Als gelesen markieren')button.disabled=true;
+ }
+ async function load(force=false){
+ if(!wrap.isConnected||writing)return;
+ if(reading)return reading;
+ if(!force&&cached&&Date.now()-fetchedAt<30000)return;
+ const version=revision;
+ reading=(async()=>{try{const r=await call('notifications.read',{});if(!wrap.isConnected||version!==revision)return;const d=r.data;if(!d||!Array.isArray(d.items))throw Error('Ungültige Antwort');cached=d;fetchedAt=Date.now();error='';}catch(e){if(version===revision)error='Benachrichtigungen konnten nicht aktualisiert werden.';}finally{reading=null;draw();}})();
+ return reading;
+ }
+ async function act(action,payload){
+ if(writing||!cached)return;
+ writing=true;revision++;error='';
+ const before=cached;
+ const all=action==='notifications.markAllRead';
+ const changed=cached.items.filter(n=>!n.read&&(all||String(n.id)===String(payload.id))).length;
+ cached={...cached,unread:all?0:Math.max(0,Number(cached.unread)-changed),items:cached.items.map(n=>all||String(n.id)===String(payload.id)?{...n,read:true}:n)};
+ draw();
+ try{await call(action,payload);}catch(e){cached=before;error='Speichern fehlgeschlagen. Bitte erneut versuchen.';}finally{writing=false;fetchedAt=0;draw();}
+ if(reading)await reading;
+ if(!error)await load(true);
+ }
+ bell.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden){draw();void load();}};
+ const outside=e=>{if(!wrap.isConnected){document.removeEventListener('click',outside);return;}if(!wrap.contains(e.target))panel.hidden=true;};
+ document.addEventListener('click',outside);
+ const timer=setInterval(()=>{if(!wrap.isConnected){clearInterval(timer);document.removeEventListener('click',outside);return;}if(!document.hidden)void load(true);},120000);
+ void load(true);
 }
 
 function showLive(result,token,refresh=false){
